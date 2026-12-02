@@ -21,8 +21,12 @@
 #include "tink/output_stream.h"
 #include "tink/random_access_stream.h"
 #include "tink/streaming_aead.h"
-#include "tink/subtle/aes_ctr_hmac_streaming.h"
-#include "tink/subtle/aes_gcm_hkdf_streaming.h"
+#include "tink/partial_key_access.h"
+#include "tink/restricted_data.h"
+#include "tink/streamingaead/aes_gcm_hkdf_streaming_key.h"
+#include "tink/streamingaead/aes_gcm_hkdf_streaming_parameters.h"
+#include "tink/streamingaead/internal/aes_ctr_hmac_streaming_impl.h"
+#include "tink/streamingaead/internal/aes_gcm_hkdf_streaming.h"
 #include "tink/subtle/common_enums.h"
 #include "tink/subtle/random.h"
 #include "tink/util/buffer.h"
@@ -51,7 +55,7 @@ std::string TmpPath(const std::string& name) {
 
 std::unique_ptr<StreamingAead> MakeAead(bool use_ctr_hmac) {
   if (use_ctr_hmac) {
-    AesCtrHmacStreaming::Params p;
+    crypto::tink::internal::AesCtrHmacStreaming::Params p;
     p.ikm = Random::GetRandomKeyBytes(16);
     p.hkdf_algo = SHA256;
     p.key_size = 16;
@@ -59,17 +63,21 @@ std::unique_ptr<StreamingAead> MakeAead(bool use_ctr_hmac) {
     p.ciphertext_offset = 0;
     p.tag_algo = SHA256;
     p.tag_size = 16;  // same layout as AES-GCM-HKDF: header 24, tag 16
-    auto r = AesCtrHmacStreaming::New(std::move(p));
+    auto r = crypto::tink::internal::AesCtrHmacStreaming::New(std::move(p));
     EXPECT_TRUE(r.ok()) << r.status();
     return std::move(r.value());
   }
-  AesGcmHkdfStreaming::Params params;
-  params.ikm = Random::GetRandomKeyBytes(16);
-  params.hkdf_hash = SHA256;
-  params.derived_key_size = 16;
-  params.ciphertext_segment_size = kCtSegment;
-  params.ciphertext_offset = 0;
-  auto r = AesGcmHkdfStreaming::New(std::move(params));
+  auto params = AesGcmHkdfStreamingParameters::Builder()
+                    .SetKeySizeInBytes(16)
+                    .SetDerivedKeySizeInBytes(16)
+                    .SetHashType(AesGcmHkdfStreamingParameters::HashType::kSha256)
+                    .SetCiphertextSegmentSizeInBytes(kCtSegment)
+                    .Build();
+  EXPECT_TRUE(params.ok()) << params.status();
+  auto key = AesGcmHkdfStreamingKey::Create(*params, RestrictedData(16),
+                                            GetPartialKeyAccess());
+  EXPECT_TRUE(key.ok()) << key.status();
+  auto r = crypto::tink::internal::NewAesGcmHkdfStreaming(*key);
   EXPECT_TRUE(r.ok()) << r.status();
   return std::move(r.value());
 }
