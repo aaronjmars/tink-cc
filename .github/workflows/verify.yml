@@ -1,0 +1,39 @@
+name: verify
+on: push
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [patched, base]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+      - name: Use the original source (base only)
+        if: matrix.variant == 'base'
+        run: |
+          git fetch -q https://github.com/tink-crypto/tink-cc.git main
+          git checkout FETCH_HEAD -- tink/subtle/decrypting_random_access_stream.cc tink/subtle/CMakeLists.txt
+          sed -i '/"@abseil-cpp\/\/absl\/algorithm:container",/d; /"@abseil-cpp\/\/absl\/types:span",/d' tink/subtle/BUILD.bazel
+          git diff --stat
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/bazel
+          key: bazel-${{ matrix.variant }}-${{ hashFiles('MODULE.bazel') }}
+          restore-keys: bazel-
+      - name: Targeted tests
+        continue-on-error: ${{ matrix.variant == 'base' }}
+        id: targeted
+        run: bazelisk test --test_output=errors //tink/subtle:decrypting_random_access_stream_test //tink/subtle:real_file_truncation_test
+      - name: Streaming regression tests (patched only)
+        if: matrix.variant == 'patched'
+        run: bazelisk test --test_output=errors //tink/streamingaead/... //tink/subtle:all //tink/util:all
+      - name: Base must fail the new tests
+        if: matrix.variant == 'base'
+        run: |
+          echo "targeted outcome: ${{ steps.targeted.outcome }}"
+          test "${{ steps.targeted.outcome }}" = "failure"

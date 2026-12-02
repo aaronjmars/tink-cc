@@ -1441,3 +1441,24 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "real_file_truncation_test",
+    size = "small",
+    srcs = ["real_file_truncation_test.cc"],
+    deps = [
+        ":aes_ctr_hmac_streaming",
+        ":aes_gcm_hkdf_streaming",
+        ":common_enums",
+        ":random",
+        "//tink:output_stream",
+        "//tink:random_access_stream",
+        "//tink:streaming_aead",
+        "//tink/util:buffer",
+        "//tink/util:file_output_stream",
+        "//tink/util:file_random_access_stream",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
